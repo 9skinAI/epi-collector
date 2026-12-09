@@ -1,6 +1,6 @@
 {
   "name": "dpm-collector",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "Modbus RTU collector for DPM-DA530/CPM-12D on BLIIOT BL118 via MQTT",
   "main": "index.js",

@@ -1,4 +1,4 @@
-dpm-da530-modbus-collector 1.1.1
+dpm-da530-modbus-collector 1.2.0
 build: 2026-12-09
-git: 30e7341 (2026-12-09)
+git: 48bcf6d (2026-12-09)
 node: v24.13.1
