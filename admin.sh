@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # =============================================================================
-# dpm-ctl.sh — DPM Collector 現場維運工具
+# admin.sh — DPM Collector 現場維運工具
 #
-# 安裝後位於 /opt/dpm-collector/dpm-ctl.sh，由 systemd 以外的工程師手動呼叫。
+# 安裝後位於 /opt/dpm-collector/admin.sh，由 systemd 以外的工程師手動呼叫。
 # 多數指令需 root（或 sudo）才能操作 systemd / 讀取 .env。
+# 檔名用 admin，./a 再按 Tab 即可補齊，也不與 config/、data/ 撞名。
 #
 # 典型用法：
-#   sudo ./dpm-ctl.sh status
-#   sudo ./dpm-ctl.sh logs -n 50
-#   sudo ./dpm-ctl.sh update          # git pull + install.sh（更新模式）
-#   sudo ./dpm-ctl.sh test-mqtt
+#   sudo ./admin.sh status
+#   sudo ./admin.sh logs -n 50
+#   sudo ./admin.sh update          # git pull + install.sh（更新模式）
+#   sudo ./admin.sh test-mqtt
 # =============================================================================
 set -euo pipefail
 

@@ -80,10 +80,10 @@ Shell 不允許子腳本直接更改呼叫端的目前目錄，因此無法由 `
 ```bash
 cd /opt/dpm-collector
 
-sudo ./dpm-ctl.sh status      # 看狀態與最近日誌
-sudo ./dpm-ctl.sh logs        # 即時日誌（Ctrl+C 離開）
-sudo ./dpm-ctl.sh restart     # 重啟
-sudo ./dpm-ctl.sh update      # 拉新版本並更新
+sudo ./admin.sh status      # 看狀態與最近日誌
+sudo ./admin.sh logs        # 即時日誌（Ctrl+C 離開）
+sudo ./admin.sh restart     # 重啟
+sudo ./admin.sh update      # 拉新版本並更新
 ```
 
 改過 `.env` 或 `config/device-identities.json` 後，請執行 `restart`。
@@ -92,7 +92,7 @@ sudo ./dpm-ctl.sh update      # 拉新版本並更新
 
 閘道連上 MQTT 後會訂閱 `gw/cmd/{GATEWAY_ID}`。辦公室可用維運帳對該 topic 下發
 `{"message_kind":"cmd","command":"update","request_id":"…"}`，閘道會自行
-`git pull` 並重跑安裝更新（與上方 `dpm-ctl update` 相同）。結果回報在
+`git pull` 並重跑安裝更新（與上方 `admin.sh update` 相同）。結果回報在
 `gw/status/{GATEWAY_ID}`。關閉：`.env` 設 `MQTT_REMOTE_UPDATE=0` 後重啟服務。
 
 ---
@@ -101,9 +101,9 @@ sudo ./dpm-ctl.sh update      # 拉新版本並更新
 
 | 狀況 | 怎麼查 |
 |------|--------|
-| 服務起不來 | `sudo ./dpm-ctl.sh check-config` |
-| MQTT 連不上 | 確認 `.env` 的 `MQTT_USERNAME`／`MQTT_PASSWORD`（後台站點 MQTT 帳）；`sudo ./dpm-ctl.sh test-mqtt` |
-| Modbus 讀不到 | 確認板載 485A/B 接線與站號；`sudo ./dpm-ctl.sh test-modbus` |
+| 服務起不來 | `sudo ./admin.sh check-config` |
+| MQTT 連不上 | 確認 `.env` 的 `MQTT_USERNAME`／`MQTT_PASSWORD`（後台站點 MQTT 帳）；`sudo ./admin.sh test-mqtt` |
+| Modbus 讀不到 | 確認板載 485A/B 接線與站號；`sudo ./admin.sh test-modbus` |
 
 ---
 
@@ -113,5 +113,5 @@ sudo ./dpm-ctl.sh update      # 拉新版本並更新
 
 ```bash
 cat /opt/dpm-collector/VERSION
-sudo /opt/dpm-collector/dpm-ctl.sh status
+sudo /opt/dpm-collector/admin.sh status
 ```

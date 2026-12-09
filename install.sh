@@ -904,7 +904,7 @@ ensure_env_file() {
 # 【會同步什麼】（白名單，不是整棵目錄 rsync）
 #   - index.js、VERSION（客戶 bundle 或開發樹 dist/）
 #   - lib/package.json、package-lock、dpm-collector.service
-#   - dpm-ctl.sh、dpm-remote-update.sh（維運／遠端更新腳本）
+#   - admin.sh、dpm-remote-update.sh（維運／遠端更新腳本）
 #   - config/device-identities.json(.example)、.env.example（若有）
 #
 # 【不會動什麼】
@@ -995,18 +995,34 @@ sync_app_files() {
     chmod +x "$dest/install.sh"
   fi
 
-  # --- 現場維運：dpm-ctl（status／logs／手動 update）---
-  if [[ -f "$SOURCE_DIR/dpm-ctl.sh" ]]; then
-    safe_cp "$SOURCE_DIR/dpm-ctl.sh" "$dest/dpm-ctl.sh"
-    chmod +x "$dest/dpm-ctl.sh"
+  # --- 現場維運：admin.sh（status／logs／手動 update）---
+  if [[ -f "$SOURCE_DIR/admin.sh" ]]; then
+    safe_cp "$SOURCE_DIR/admin.sh" "$dest/admin.sh"
+    chmod +x "$dest/admin.sh"
+  elif [[ -f "$SOURCE_DIR/ctl.sh" ]]; then
+    safe_cp "$SOURCE_DIR/ctl.sh" "$dest/admin.sh"
+    chmod +x "$dest/admin.sh"
+  elif [[ -f "$SOURCE_DIR/dpm-ctl.sh" ]]; then
+    safe_cp "$SOURCE_DIR/dpm-ctl.sh" "$dest/admin.sh"
+    chmod +x "$dest/admin.sh"
+  elif [[ -f "$SOURCE_DIR/scripts/gateway/admin.sh" ]]; then
+    safe_cp "$SOURCE_DIR/scripts/gateway/admin.sh" "$dest/admin.sh"
+    chmod +x "$dest/admin.sh"
+  elif [[ -f "$SOURCE_DIR/scripts/gateway/ctl.sh" ]]; then
+    safe_cp "$SOURCE_DIR/scripts/gateway/ctl.sh" "$dest/admin.sh"
+    chmod +x "$dest/admin.sh"
   elif [[ -f "$SOURCE_DIR/scripts/gateway/dpm-ctl.sh" ]]; then
-    # 開發樹：scripts/gateway/
-    safe_cp "$SOURCE_DIR/scripts/gateway/dpm-ctl.sh" "$dest/dpm-ctl.sh"
-    chmod +x "$dest/dpm-ctl.sh"
+    safe_cp "$SOURCE_DIR/scripts/gateway/dpm-ctl.sh" "$dest/admin.sh"
+    chmod +x "$dest/admin.sh"
   elif [[ -f "$SOURCE_DIR/scripts/dpm-ctl.sh" ]]; then
-    # 相容舊開發樹路徑 scripts/
-    safe_cp "$SOURCE_DIR/scripts/dpm-ctl.sh" "$dest/dpm-ctl.sh"
-    chmod +x "$dest/dpm-ctl.sh"
+    safe_cp "$SOURCE_DIR/scripts/dpm-ctl.sh" "$dest/admin.sh"
+    chmod +x "$dest/admin.sh"
+  fi
+  if [[ -e "$dest/dpm-ctl.sh" && ! "$dest/dpm-ctl.sh" -ef "$dest/admin.sh" ]]; then
+    rm -f "$dest/dpm-ctl.sh"
+  fi
+  if [[ -e "$dest/ctl.sh" && ! "$dest/ctl.sh" -ef "$dest/admin.sh" ]]; then
+    rm -f "$dest/ctl.sh"
   fi
 
   # --- 遠端更新入口原稿（稍後由 install_remote_update_privileges 再拷到 /usr/local/sbin）---
@@ -1038,7 +1054,7 @@ sync_app_files() {
 #   本函式負責：
 #     1) 把 INSTALL_DIR/dpm-remote-update.sh 安裝成固定路徑 /usr/local/sbin/…
 #     2) 寫入限縮 sudoers（僅允許上述白名單子命令、NOPASSWD）
-#   不做 git pull、不重啟服務；那些由 dpm-remote-update → dpm-ctl 負責。
+#   不做 git pull、不重啟服務；那些由 dpm-remote-update → admin.sh 負責。
 #
 # 【誰呼叫】
 #   main() 首次安裝（ensure_service_user／install_systemd_unit 之後）、
@@ -1247,7 +1263,7 @@ fix_permissions() {
   find "$INSTALL_DIR" -type f ! -path "$data_dir/*" -exec chmod 664 {} \;
   find "$data_dir" -type f -exec chmod 660 {} \; 2>/dev/null || true
 
-  chmod 775 "$INSTALL_DIR/dpm-ctl.sh" "$INSTALL_DIR/install.sh" 2>/dev/null || true
+  chmod 775 "$INSTALL_DIR/admin.sh" "$INSTALL_DIR/install.sh" 2>/dev/null || true
   chmod 775 "$INSTALL_DIR/dpm-remote-update.sh" 2>/dev/null || true
   [[ -f "$INSTALL_DIR/.env" ]] && chmod 640 "$INSTALL_DIR/.env"
 
@@ -1397,12 +1413,12 @@ finish_install_success() {
   else
     log "✅ 安裝完成"
     echo "   安裝目錄：$INSTALL_DIR"
-    echo "   管理工具：$INSTALL_DIR/dpm-ctl.sh status"
-    echo "   查看日誌：$INSTALL_DIR/dpm-ctl.sh logs"
+    echo "   管理工具：$INSTALL_DIR/admin.sh status"
+    echo "   查看日誌：$INSTALL_DIR/admin.sh logs"
   fi
   echo
   if [[ "${DPM_NONINTERACTIVE:-0}" == "1" ]]; then
-    "$INSTALL_DIR/dpm-ctl.sh" status || true
+    "$INSTALL_DIR/admin.sh" status || true
     return
   fi
   log_highlight "接下來顯示即時日誌，可按 Ctrl+C 離開（不影響服務運行）"
@@ -1410,8 +1426,8 @@ finish_install_success() {
   if [[ -t 1 ]]; then
     clear
   fi
-  "$INSTALL_DIR/dpm-ctl.sh" logs -n 30 || true
-  "$INSTALL_DIR/dpm-ctl.sh" status || true
+  "$INSTALL_DIR/admin.sh" logs -n 30 || true
+  "$INSTALL_DIR/admin.sh" status || true
   echo
   if [[ "$SOURCE_WAS_REMOVED" -eq 1 ]]; then
     log "✅ 原始安裝專案已刪除"

@@ -10,7 +10,7 @@
 #           sudo -n /usr/local/sbin/dpm-remote-update <command>
 #
 # 【子命令】
-#   update         — 等同 dpm-ctl.sh update（git pull + install.sh，保留 .env）
+#   update         — 等同 admin.sh update（git pull + install.sh，保留 .env）
 #   restart        — systemctl restart dpm-collector
 #   set_env        — 自 data/remote-pending-content 寫入 .env 後 restart
 #   set_identities — 自 data/remote-pending-content 寫入 device-identities.json 後 restart
@@ -181,8 +181,13 @@ read_pending_content() {
 }
 
 cmd_update() {
-  local ctl="$INSTALL_DIR/dpm-ctl.sh"
-  [[ -x "$ctl" || -f "$ctl" ]] || die "找不到 $ctl"
+  local ctl="$INSTALL_DIR/admin.sh"
+  if [[ ! -f "$ctl" && -f "$INSTALL_DIR/ctl.sh" ]]; then
+    ctl="$INSTALL_DIR/ctl.sh"
+  elif [[ ! -f "$ctl" && -f "$INSTALL_DIR/dpm-ctl.sh" ]]; then
+    ctl="$INSTALL_DIR/dpm-ctl.sh"
+  fi
+  [[ -f "$ctl" ]] || die "找不到 $INSTALL_DIR/admin.sh"
   publish_status "started" "git pull + install.sh"
   # update 的最終 ok 不能靠本腳本發：install.sh 會 stop／restart 服務，且 publish_status
   # 依賴 mosquitto_pub 與舊式單一 MQTT_URL，雙目標（正式機＋測試機）現場根本發不出去。
@@ -191,10 +196,10 @@ cmd_update() {
   if ! DPM_NONINTERACTIVE=1 bash "$ctl" update; then
     # 失敗：改寫成 error 落盤，並把（可能已被 install.sh 停掉的）服務拉起來，
     # 讓新行程把失敗回報出去，也避免閘道停在停機狀態。
-    write_pending_status "dpm-ctl update failed" "error"
-    publish_status "error" "dpm-ctl update failed"
+    write_pending_status "admin update failed" "error"
+    publish_status "error" "admin update failed"
     systemctl start "$SERVICE_NAME" 2>/dev/null || true
-    die "dpm-ctl update 失敗"
+    die "admin update 失敗"
   fi
   publish_status "ok" "update finished"
 }
