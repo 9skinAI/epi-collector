@@ -189,13 +189,13 @@ cmd_update() {
   fi
   [[ -f "$ctl" ]] || die "找不到 $INSTALL_DIR/admin.sh"
   publish_status "started" "git pull + install.sh"
-  # update 的最終 ok 不能靠本腳本發：install.sh 會 stop／restart 服務，且 publish_status
-  # 依賴 mosquitto_pub 與舊式單一 MQTT_URL，雙目標（正式機＋測試機）現場根本發不出去。
+  # update 的最終 ok 不能靠本腳本發：install.sh 在 npm ci 成功後才 stop／restart，
+  # 且 publish_status 依賴 mosquitto_pub 與舊式單一 MQTT_URL，雙目標現場發不出去。
   # 先把 ok 落盤，install.sh 重啟服務後由新行程在每個 MQTT 目標連上時補發。
   write_pending_status "update finished"
   if ! DPM_NONINTERACTIVE=1 bash "$ctl" update; then
-    # 失敗：改寫成 error 落盤，並把（可能已被 install.sh 停掉的）服務拉起來，
-    # 讓新行程把失敗回報出去，也避免閘道停在停機狀態。
+    # 失敗：改寫成 error 落盤。npm ci 失敗時服務通常還在跑；
+    # 已停服務才失敗時，install.sh 會自行還原並啟動，這裡再 start 一次補齊。
     write_pending_status "admin update failed" "error"
     publish_status "error" "admin update failed"
     systemctl start "$SERVICE_NAME" 2>/dev/null || true

@@ -18,7 +18,8 @@
 # 本地持久化：SQLite 7 天備援（已送標記、逾期刪除；斷網未送列恢復後補送）。
 #
 # 更新模式（is_update_mode）：已有 .env 且 systemd 單元存在時，
-#   保留 .env，僅同步程式、npm ci、驗證、重啟。
+#   服務維持運行，先同步程式並在 lib/ 完成 npm ci；成功後才停止服務、
+#   換上 node_modules、驗證、重啟。失敗且尚未換上時，舊行程繼續採集。
 #
 # 非互動（筆電部署精靈）：DPM_NONINTERACTIVE=1 且 .env／device-identities 已齊全。
 # =============================================================================
@@ -909,7 +910,7 @@ ensure_env_file() {
 #
 # 【不會動什麼】
 #   - 既有 .env、data/*.db（現場設定與 SQLite 備援保留）
-#   - node_modules（另由 install_dependencies 的 npm ci 重建）
+#   - node_modules（npm ci 先寫入 lib/，服務停止後才換上）
 #
 # 【就地安裝】
 #   SOURCE_DIR == INSTALL_DIR 時，safe_cp 對同路徑多為 no-op；仍會 mkdir／chmod。
@@ -1177,13 +1178,14 @@ try {
   fi
 }
 
-# npm ci 在 lib/ 執行，完成後將 node_modules 移至安裝根目錄（與 index.js 並列）。
-# 來源目錄若已含 node_modules（離線包）則直接複製，跳過 npm。
+# npm ci 只寫入 lib/node_modules，不替換服務正在使用的根目錄 node_modules。
+# 來源目錄若已含 node_modules（離線包）且正式目錄還沒有，則先放到 lib/。
 install_dependencies() {
   local dest="$1"
-  if [[ -d "$SOURCE_DIR/node_modules" ]] && [[ ! -d "$dest/node_modules" ]]; then
-    log "偵測到離線 node_modules，直接複製 …"
-    cp -a "$SOURCE_DIR/node_modules" "$dest/node_modules"
+  if [[ -d "$SOURCE_DIR/node_modules" ]] && [[ ! -d "$dest/node_modules" ]] && [[ ! -d "$dest/lib/node_modules" ]]; then
+    log "偵測到離線 node_modules，先放到 lib/ …"
+    mkdir -p "$dest/lib"
+    cp -a "$SOURCE_DIR/node_modules" "$dest/lib/node_modules"
     return
   fi
   if [[ ! -f "$dest/lib/package.json" ]]; then
@@ -1192,7 +1194,7 @@ install_dependencies() {
   if [[ ! -f "$dest/lib/package-lock.json" ]]; then
     die "找不到 $dest/lib/package-lock.json（npm ci 需要 lock；請重新 release:client）"
   fi
-  log "執行 npm ci --omit=dev（lib/）…"
+  log "執行 npm ci --omit=dev（lib/，尚未替換執行中的 node_modules）…"
   export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
   hash -r 2>/dev/null || true
   # better-sqlite3 在 ARMv7 若無預編譯套件需現場編譯；
@@ -1210,8 +1212,37 @@ install_dependencies() {
     cd "$dest/lib"
     npm ci --omit=dev --no-audit --no-fund
   )
-  rm -rf "$dest/node_modules"
-  mv "$dest/lib/node_modules" "$dest/node_modules"
+}
+
+# 服務已停止後，用 lib/node_modules 換掉根目錄那份。
+# 換上失敗時把舊目錄移回，避免留下空的 node_modules。
+activate_node_modules() {
+  local dest="$1"
+  local staged="$dest/lib/node_modules"
+  local live="$dest/node_modules"
+  local backup="$dest/node_modules.previous"
+  if [[ ! -d "$staged" ]]; then
+    if [[ -d "$live" ]]; then
+      log "沿用既有 node_modules"
+      return 0
+    fi
+    die "找不到 $staged（npm ci 未產生依賴）"
+  fi
+  rm -rf "$backup"
+  if [[ -d "$live" ]]; then
+    mv "$live" "$backup"
+  fi
+  if ! mv "$staged" "$live"; then
+    if [[ -d "$backup" ]]; then
+      mv "$backup" "$live" || true
+    fi
+    die "無法切換 node_modules"
+  fi
+}
+
+# 切換已成功且服務已啟動後，刪除換下的舊依賴。
+discard_previous_node_modules() {
+  rm -rf "$INSTALL_DIR/node_modules.previous"
 }
 
 ensure_service_user() {
@@ -1436,6 +1467,23 @@ finish_install_success() {
   printf '   cd %q\n' "$INSTALL_DIR"
 }
 
+# 更新換依賴途中失敗：尚未換上則還原舊 node_modules，並把服務拉起來。
+# UPDATE_SWAP_PENDING 只在已經 systemctl stop 之後設為 1；成功啟動後清回 0。
+UPDATE_SWAP_PENDING=0
+UPDATE_MODULES_ACTIVATED=0
+rollback_failed_update_swap() {
+  [[ "$UPDATE_SWAP_PENDING" == "1" ]] || return 0
+  UPDATE_SWAP_PENDING=0
+  if [[ "$UPDATE_MODULES_ACTIVATED" != "1" && -d "$INSTALL_DIR/node_modules.previous" ]]; then
+    log "切換未完成，還原原本的 node_modules 並啟動服務 …"
+    rm -rf "$INSTALL_DIR/node_modules"
+    mv "$INSTALL_DIR/node_modules.previous" "$INSTALL_DIR/node_modules" || true
+  else
+    log "更新未完成，嘗試啟動服務 …"
+  fi
+  systemctl start "$SERVICE_NAME" 2>/dev/null || true
+}
+
 # --- 主流程 ---
 main() {
   require_root
@@ -1449,11 +1497,11 @@ main() {
   else
     log "目前為就地安裝，將保留正式安裝目錄"
   fi
-  systemctl stop "$SERVICE_NAME" 2>/dev/null || true
+  trap rollback_failed_update_swap EXIT
 
   if is_update_mode; then
     log_section "更新"
-    log "偵測到既有安裝，進入更新模式 …"
+    log "偵測到既有安裝，進入更新模式（服務維持運行，npm ci 完成後才重啟）…"
     log_section "程式檔案"
     sync_app_files "$INSTALL_DIR"
     link_git_from_source "$INSTALL_DIR"
@@ -1461,18 +1509,26 @@ main() {
     ensure_nodejs
     install_dependencies "$INSTALL_DIR"
     ensure_serial_port_config "$INSTALL_DIR/.env"
-    validate_runtime_config "$INSTALL_DIR"
     ensure_service_user
     install_systemd_unit
     install_remote_update_privileges
     fix_permissions
     log_section "服務"
+    log "依賴已就緒，停止服務並切換 node_modules …"
+    systemctl stop "$SERVICE_NAME"
+    UPDATE_SWAP_PENDING=1
+    activate_node_modules "$INSTALL_DIR"
+    UPDATE_MODULES_ACTIVATED=1
+    validate_runtime_config "$INSTALL_DIR"
     start_service
+    UPDATE_SWAP_PENDING=0
+    discard_previous_node_modules
     cleanup_source_after_success
     finish_install_success update
     exit 0
   fi
 
+  systemctl stop "$SERVICE_NAME" 2>/dev/null || true
   log "初次安裝到 $INSTALL_DIR …"
   mkdir -p "$INSTALL_DIR"
   log_section "程式檔案"
@@ -1481,6 +1537,8 @@ main() {
   log_section "Node.js"
   ensure_nodejs
   install_dependencies "$INSTALL_DIR"
+  activate_node_modules "$INSTALL_DIR"
+  discard_previous_node_modules
 
   ensure_env_file "$INSTALL_DIR/.env"
 

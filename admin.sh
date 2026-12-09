@@ -89,7 +89,8 @@ ensure_git_safe_directory() {
   fi
 }
 
-# 更新流程：pull → install.sh（偵測為更新模式，保留 .env，重裝依賴與重啟服務）。
+# 更新流程：pull（服務仍在跑）→ install.sh。
+# install.sh 更新模式先 npm ci，成功後才停服務、換 node_modules、重啟。
 cmd_update() {
   require_install_dir
   if [[ -d "$INSTALL_DIR/.git" ]]; then
