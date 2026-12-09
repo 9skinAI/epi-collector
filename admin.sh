@@ -44,7 +44,10 @@ require_install_dir() {
 # journalctl 預設會加上「Jun 15 … dpm-collector[pid]:」前綴；
 # -o cat 只輸出應用程式自己印的內容（與程式內台北時間戳一致）。
 journal_app_logs() {
-  journalctl -u "$SERVICE_NAME" -o cat "$@"
+  # sudo 執行遠端指令時，pam／sudo 會寫進同一個服務 journal；畫面上看不到這些行。
+  journalctl -u "$SERVICE_NAME" -o cat "$@" \
+    | grep -E --line-buffered -v 'sudo\[[0-9]+\]: |TTY=unknown ; PWD=|COMMAND=/usr/local/sbin/dpm-remote-update|pam_(env|unix|systemd)\(sudo:session\)' \
+    || true
 }
 
 cmd_status() {
