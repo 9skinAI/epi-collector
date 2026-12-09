@@ -280,7 +280,7 @@ cmd_get_logs() {
   fi
   local fetch_lines=$((lines + 50))
   journalctl -u "$SERVICE_NAME" -n "$fetch_lines" --no-pager 2>/dev/null \
-    | { grep -Ev ' sudo\[[0-9]+\]: ' || true; } \
+    | { grep -Ev 'sudo\[[0-9]+\]: |TTY=unknown ; PWD=|COMMAND=/usr/local/sbin/dpm-remote-update|pam_(env|unix|systemd)\(sudo:session\)' || true; } \
     | tail -n "$lines" \
     || die "journalctl 失敗（服務 $SERVICE_NAME）"
 }
